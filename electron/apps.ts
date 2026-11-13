@@ -108,7 +108,8 @@ export function pickKept(apps: DesktopProfile[], accountName: string): DesktopPr
 }
 
 /** Pairs Terminal accounts and desktop apps by account (uuid, else email). */
-export function buildOverview(terms: TerminalIdentity[], profiles: DesktopProfile[], emailByUuid: Record<string, string> = {}): Overview {
+export function buildOverview(rawTerms: TerminalIdentity[], profiles: DesktopProfile[], emailByUuid: Record<string, string> = {}): Overview {
+  const terms = resolveTerms(rawTerms, profiles).terms;
   const live = profiles.filter((p) => !p.retired);
   const used = new Set<string>();
   const cards: AccountCard[] = [];
@@ -145,12 +146,29 @@ export function buildOverview(terms: TerminalIdentity[], profiles: DesktopProfil
   };
 }
 
+/**
+ * The desktop apps run Claude Code without CLAUDE_CONFIG_DIR, so an app signed in as another account rewrites
+ * ~/.claude.json with that account. Then the default Terminal account reads as that account too, and sharing would
+ * drop the default account's own desktop lists. When the default account claims another account's sign-in, it is
+ * taken as the account of the default desktop app (Claude) instead, or as unknown — never as the other account.
+ */
+export function resolveTerms(terms: TerminalIdentity[], profiles: DesktopProfile[]): { terms: TerminalIdentity[]; overwrittenBy: string | null } {
+  const def = terms.find((t) => t.id === 'default');
+  const other = def?.accountUuid ? terms.find((t) => t.id !== 'default' && t.accountUuid === def.accountUuid) : undefined;
+  if (!def || !other) return { terms, overwrittenBy: null };
+  const app = profiles.find((p) => p.id === 'Claude' && !p.retired && p.signedIn && p.accountUuid && p.accountUuid !== def.accountUuid);
+  const fixed: TerminalIdentity = { ...def, accountUuid: app?.accountUuid ?? null, email: app?.email ?? null };
+  return { terms: terms.map((t) => (t === def ? fixed : t)), overwrittenBy: other.id };
+}
+
 /** Owners for the sync engine: which account each desktop app is signed in as now. */
 export function syncContext(profiles: DesktopProfile[], terms: TerminalIdentity[], sameAccount = readSettings().sameAccountSync): SyncContext {
+  const r = resolveTerms(terms, profiles);
   return {
     owners: profiles.map((p) => ({ profile: p.id, accountUuid: p.accountUuid, retired: !!p.retired })),
-    accountUuids: Object.fromEntries(terms.map((t) => [t.id, t.accountUuid])),
+    accountUuids: Object.fromEntries(r.terms.map((t) => [t.id, t.accountUuid])),
     sameAccount,
+    overwrittenBy: r.overwrittenBy,
   };
 }
 

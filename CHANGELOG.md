@@ -8,6 +8,10 @@ Every pull request with a user-visible change adds a line under **Unreleased** (
 
 ## [Unreleased]
 
+### Fixed
+- Shared projects again show your own desktop chats in your other account's app (and the other way round) after a desktop app signed in as that other account rewrote `~/.claude.json`. Baton no longer mistakes your main account for that account.
+- Doctor now warns when `~/.claude.json` shows another account's sign-in, and says how to sign your main account back in.
+
 ## [1.1.2] - 2026-11-14
 
 ### Fixed

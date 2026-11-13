@@ -672,6 +672,30 @@ test('accounts: desktop apps pair with Terminal accounts by email; extras, lefto
   ok(desktop.freeAppName('CLIENT') === 'Client 2', 'the next free name skips an existing folder');
 });
 
+test('overwritten sign-in: ~/.claude.json naming CLIENT does not make Me CLIENT; sharing keeps Me’s app; Doctor warns', async (s) => {
+  fourApps(s);
+  safety.writeJsonAtomic(roots.sharingFile(), { version: 1, projects: [{ path: P, accounts: ['client'], desktop: [], auto: true }] });
+  // what identities() reads after the CLIENT desktop app rewrote ~/.claude.json
+  const hit: apps.TerminalIdentity[] = terms(s).map((t) => (t.id === 'default' ? { ...t, accountUuid: FT, email: emails[FT] } : t));
+  const seen = { [FT]: emails[FT] };
+  const ps = await desktop.listDesktopProfiles(seen);
+  const ctx = apps.syncContext(ps, hit, false);
+  ok(ctx.overwrittenBy === 'client' && ctx.accountUuids.default === ME, 'Me is taken as the default app’s account, not CLIENT');
+  ok(apps.syncContext(ps, terms(s), false).overwrittenBy === null, 'no warning when each account reads as itself');
+  const folders = sharing.projectDesktop(sharing.readSharing().projects[0], ctx);
+  ok(folders.includes(`Claude/${ME}/org-me`) && !folders.includes(`Claude/${FT}/org-ft`), 'Me’s own list stays in the shared project; the old leftover stays out');
+  const p = sharing.planSync(sharing.readSharing(), sharing.readSyncState(), none, undefined, ctx);
+  await apply(sharing.syncOperation(p));
+  sharing.cleanupStaging(p.staging);
+  ok(fs.existsSync(path.join(s.folder('Claude', ME, 'org-me'), 'local_f1.json')), 'CLIENT’s chat reaches Me’s app');
+  ok(fs.existsSync(path.join(s.folder('Claude-Claude Client', FT, 'org-ft'), 'local_m1.json')), 'Me’s chat reaches CLIENT’s app');
+  const me = apps.buildOverview(hit, ps, seen).accounts.find((a) => a.key === 'default')!;
+  ok(me.accountUuid === ME && me.apps.map((a) => a.id).join() === 'Claude', 'Accounts: Me still pairs with the default app');
+  const checks = await sharing.runDoctor({ accounts: s.accounts, profiles: [], claudeVersion: '1', runningProfiles: none, freeBytes: 50e9, ctx });
+  const w = checks.find((c) => c.id === 'signin');
+  ok(w?.level === 'warn' && /CLIENT/.test(w.title) && /claude \/login/.test(w.detail), 'Doctor explains and says how to sign Me back in');
+});
+
 test('merge & tidy up: copy-only into the kept app, launcher removed, data kept unless ticked; undo', async (s) => {
   fourApps(s);
   const ps = await desktop.listDesktopProfiles(emails);

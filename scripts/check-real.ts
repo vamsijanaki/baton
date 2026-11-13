@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { setReadOnly, roots } from '../electron/roots';
 import { previewOperation } from '../electron/safety';
-import { planMigration, runDoctor, desktopFolders, readSharing, sharedSince, desktopAttribution, terminalState } from '../electron/sharing';
+import { planMigration, planSync, readSyncState, runDoctor, desktopFolders, readSharing, sharedSince, desktopAttribution, terminalState } from '../electron/sharing';
 import { buildOverview, planMergeApps, syncContext, type TerminalIdentity } from '../electron/apps';
 import { listDesktopProfiles, runningDesktops, claudeVersion } from '../electron/desktop';
 
@@ -80,6 +80,11 @@ function listing(dir: string): string {
     });
     console.log(`  ${t(p)} — ${parts.join(' · ') || 'no desktop chats'}`);
   }
+  if (sctx.overwrittenBy) console.log(`\n== SIGN-IN: ~/.claude.json names ${sctx.overwrittenBy}'s account; default taken as ${sctx.accountUuids.default ?? 'unknown'}`);
+  const sp = planSync(readSharing(), readSyncState(), running, undefined, sctx);
+  console.log(`\n== SYNC PLAN (not applied): ${sp.copies} copy(ies), ${sp.deferred.length} waiting for a running app, ${sp.conflicts.length} conflict(s)`);
+  for (const st of sp.steps) if (st.t === 'write') console.log(`  write ${t(st.path).replace(/([0-9a-f]{8})[0-9a-f-]{28}/g, '$1')}`);
+  for (const d of sp.deferred) console.log(`  waits ${d.file} → ${d.folder.replace(/([0-9a-f]{8})[0-9a-f-]{28}/g, '$1')}`);
   const after = listing(roots().appDir);
   console.log(`\n== ${t(roots().appDir)} unchanged by this check: ${before === after ? 'YES' : 'NO (!)'}`);
 })();

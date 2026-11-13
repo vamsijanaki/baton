@@ -114,6 +114,8 @@ export interface SyncContext {
   accountUuids: Record<string, string | null>;
   /** Settings › same account = same chat list. */
   sameAccount: boolean;
+  /** Set when ~/.claude.json names this other account's sign-in (written by a desktop app); see resolveTerms. */
+  overwrittenBy?: string | null;
 }
 export const emptyCtx: SyncContext = { owners: [], accountUuids: {}, sameAccount: false };
 export const profileLabel = (profile: string) => (profile === 'Claude' ? 'Claude (default)' : profile.replace(/^Claude-/, ''));
@@ -931,8 +933,19 @@ export async function runDoctor(o: {
   // profiles out of date
   const stale = o.profiles.filter((p) => p.needsUpdate);
   out.push(stale.length ? { id: 'profiles', level: 'warn', title: `${stale.length} desktop app copy(ies) older than Claude ${o.claudeVersion}`, detail: stale.map((p) => `${p.name} (${p.cloneVersion})`).join(', '), fix: { kind: 'profile-update', label: 'Update desktop apps' } } : { id: 'profiles', level: 'ok', title: 'Desktop app copies are current', detail: o.claudeVersion ? `Claude ${o.claudeVersion}` : 'Claude.app not found' });
-  // unsynced index files
+  // the default sign-in file names another account (a desktop app signed in as that account wrote it)
   const ctx = o.ctx ?? emptyCtx;
+  if (ctx.overwrittenBy) {
+    const def = o.accounts.find((a) => a.id === 'default')?.name ?? 'your default account';
+    const by = o.accounts.find((a) => a.id === ctx.overwrittenBy)?.name ?? ctx.overwrittenBy;
+    out.push({
+      id: 'signin',
+      level: 'warn',
+      title: `~/.claude.json shows ${by}’s sign-in, not ${def}’s`,
+      detail: `Claude’s desktop apps keep their Code-tab settings in ~/.claude, so the ${by} desktop app wrote its account there. Terminal \`claude\` without an account may now say it is ${by}. Baton keeps treating ${def} as ${def} for sharing. To put it back, run \`claude /login\` in Terminal and sign in as ${def}; it can happen again after the ${by} app runs.`,
+    });
+  }
+  // unsynced index files
   const sp = planSync(cfg, readSyncState(), o.runningProfiles, undefined, ctx);
   fs.rmSync(sp.staging, { recursive: true, force: true });
   const groups = syncGroups(cfg, ctx).filter((g) => g.folders.length >= 2);
