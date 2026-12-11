@@ -8,7 +8,11 @@ Every pull request with a user-visible change adds a line under **Unreleased** (
 
 ## [Unreleased]
 
+### Added
+- Shared projects lists the chats waiting for an open desktop app to quit, by name, with **Quit and sync**: it quits that app (like ⌘Q), copies the chats in and reopens it. Doctor offers the same.
+
 ### Fixed
+- A project whose desktop chats belong to your other account no longer reads "Private — only <main account>"; Shared projects says whose chats they are and to turn that account on to see them in your main account's apps.
 - Shared projects again show your own desktop chats in your other account's app (and the other way round) after a desktop app signed in as that other account rewrote `~/.claude.json`. Baton no longer mistakes your main account for that account.
 - Doctor now warns when `~/.claude.json` shows another account's sign-in, and says how to sign your main account back in.
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FolderGit2, Share2, Lock, ArrowRightLeft, TriangleAlert, Plus, Check, ChevronRight } from 'lucide-react';
+import { FolderGit2, Share2, Lock, ArrowRightLeft, TriangleAlert, Plus, Check, ChevronRight, Clock, Power } from 'lucide-react';
 import type { MigrationSummary, SharingInfo } from './types';
 import { Badge, Button, Card, Checkbox, Dialog, Dot, EmptyState, PageHeader, Toggle, cn } from './ui';
 import { base, tilde } from './lib';
@@ -32,7 +32,17 @@ export function SharingView() {
       onDone: load,
     });
 
+  const syncWaiting = () =>
+    runOp({
+      kind: 'sync-waiting',
+      title: 'Sync chats waiting for an open app',
+      confirmLabel: 'Apply',
+      intro: 'Baton never writes into the chat list of a desktop app while it runs. Quitting it (like ⌘Q) lets these chats in; Baton reopens it right after. Chats running in that app stop when it quits.',
+      onDone: load,
+    });
+
   if (!info) return null;
+  const waitingByApp = [...info.waiting.reduce((m, w) => m.set(w.app, [...(m.get(w.app) ?? []), w]), new Map<string, SharingInfo['waiting']>())];
   return (
     <div className="space-y-5">
       <PageHeader
@@ -54,6 +64,22 @@ export function SharingView() {
           <div className="mt-3 flex gap-2">
             <Button variant="primary" onClick={migrate}>
               <ArrowRightLeft size={13} /> Review migration…
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {waitingByApp.length > 0 && (
+        <Card icon={<Clock size={15} className="text-accent" />} title={`${info.waiting.length} chat${info.waiting.length === 1 ? '' : 's'} waiting for an open app to quit`}>
+          {waitingByApp.map(([app, ws]) => (
+            <p key={app} className="text-[12.5px] leading-relaxed text-muted">
+              <b className="font-medium text-fg">{app}</b> gets {ws.map((w) => `${w.title ?? w.file}${w.project.startsWith('/') ? ` (${base(w.project)})` : ''}`).join(', ')}
+            </p>
+          ))}
+          <p className="mt-1 text-[11.5px] text-subtle">They appear the next time {waitingByApp.length === 1 ? 'it quits' : 'those apps quit'}, or now:</p>
+          <div className="mt-2">
+            <Button variant="secondary" onClick={syncWaiting}>
+              <Power size={13} /> Quit and sync…
             </Button>
           </div>
         </Card>
@@ -121,7 +147,7 @@ function ProjectRow({ info, path, onEdit }: { info: SharingInfo; path: string; o
               ))}
             </>
           ) : (
-            <span>only {info.account1}</span>
+            <span>{ownerNote(info, path)}</span>
           )}
           {cfg && apps > 0 && (
             <>
@@ -151,9 +177,25 @@ function ProjectRow({ info, path, onEdit }: { info: SharingInfo; path: string; o
 const fmtWhen = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(',', '');
 
+/** Accounts other than account 1 whose desktop apps list this project's chats (its own project, as people see it). */
+function otherOwners(info: SharingInfo, project: string) {
+  return info.people.filter((p) => !p.isDefault && (info.attribution[project]?.[p.id] ?? 0) > 0);
+}
+/** "only Vamsi", or "FTCC's desktop chats" when the project lives in another account's desktop apps. */
+function ownerNote(info: SharingInfo, project: string): string {
+  const o = otherOwners(info, project);
+  if (!o.length || (info.attribution[project]?.default ?? 0) > 0) return `only ${info.account1}`;
+  return `${o.map((p) => p.name).join(', ')}'s desktop chats · not in ${info.account1}'s apps`;
+}
+
 /** Why the project is (not) shared right now — read from the journal of past operations. */
 function reasonFor(info: SharingInfo, project: string): string {
   const cfg = info.config.projects.find((p) => p.path === project);
+  const o = otherOwners(info, project);
+  if ((!cfg || !cfg.accounts.length) && o.length && !(info.attribution[project]?.default ?? 0)) {
+    const n = o.reduce((k, p) => k + (info.attribution[project]?.[p.id] ?? 0), 0);
+    return `Not shared — its ${n} desktop chat${n === 1 ? '' : 's'} are ${o.map((p) => p.name).join(' and ')}'s, so only ${o.length === 1 ? 'its' : 'their'} apps list them. Turn ${o.map((p) => p.name).join(' and ')} on to see them in ${info.account1}'s apps too.`;
+  }
   if (!cfg || !cfg.accounts.length) return `Private — only ${info.account1} can continue these chats.`;
   const s = info.since[project];
   if (!s) return 'Shared (set up before Baton kept a history of changes).';

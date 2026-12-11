@@ -181,6 +181,10 @@ export interface SharingInfo {
   since: Record<string, { since: string; kind: string; title: string } | null>;
   hideImpact: Record<string, Record<string, { count: number; apps: string[] }>>;
   hiddenNow: Record<string, Record<string, { count: number; apps: string[] }>>;
+  /** project → account id → chats its desktop apps list there. */
+  attribution: Record<string, Record<string, number>>;
+  /** Chats an open desktop app gets once it quits. */
+  waiting: { profile: string; app: string; project: string; file: string; title: string | null }[];
 }
 export interface MigrationSummary {
   shareProjects: string[];

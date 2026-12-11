@@ -246,7 +246,7 @@ export interface SyncPlan {
   steps: Step[];
   touches: string[];
   conflicts: { project: string; file: string; winner: string; losers: string[] }[];
-  deferred: { file: string; folder: string; reason: string }[];
+  deferred: { file: string; folder: string; reason: string; project: string; title: string | null }[];
   skippedLinks: string[];
   newState: SyncState;
   staging: string;
@@ -307,7 +307,7 @@ export function planSync(cfg: SharingConfig, state: SyncState, runningProfiles: 
         }
         if (!v && last?.folders[f.key]) continue; // removed there by the app: never re-add, never delete elsewhere
         if (runningProfiles.has(f.profile)) {
-          plan.deferred.push({ file, folder: f.key, reason: `${f.profile} is running` });
+          plan.deferred.push({ file, folder: f.key, reason: `${f.profile} is running`, project: sp.key, title: titleOf(winner.buf) });
           if (v) rec.folders[f.key] = v.hash; // seen there: only a later edit in that app counts as a change
           continue;
         }
@@ -333,6 +333,35 @@ export function planSync(cfg: SharingConfig, state: SyncState, runningProfiles: 
   }
   return plan;
 }
+const titleOf = (buf: Buffer): string | null => {
+  try {
+    const t = JSON.parse(buf.toString('utf8'))?.title;
+    return typeof t === 'string' && t.trim() ? t.trim() : null;
+  } catch {
+    return null;
+  }
+};
+
+/** "Claude (default) gets 2 chats when it quits: Live Activities…, Hello" per app. */
+export function waitingDetail(w: ReturnType<typeof waitingChats>): string {
+  const byApp = new Map<string, string[]>();
+  for (const x of w) byApp.set(x.app, [...(byApp.get(x.app) ?? []), x.title ?? x.file]);
+  return [...byApp].map(([app, ts]) => `${app} gets ${ts.length} chat${ts.length === 1 ? '' : 's'} when it quits: ${ts.slice(0, 5).join(', ')}${ts.length > 5 ? ` and ${ts.length - 5} more` : ''}`).join(' · ');
+}
+
+/** Chats a running desktop app will get once it quits: one entry per app and chat, with the chat's title. */
+export function waitingChats(p: SyncPlan): { profile: string; app: string; project: string; file: string; title: string | null }[] {
+  const seen = new Set<string>();
+  const out: { profile: string; app: string; project: string; file: string; title: string | null }[] = [];
+  for (const d of p.deferred) {
+    const profile = d.folder.split('/')[0];
+    if (seen.has(`${profile}/${d.file}`)) continue; // an app with two account lists gets the chat once
+    seen.add(`${profile}/${d.file}`);
+    out.push({ profile, app: profileLabel(profile), project: d.project, file: d.file, title: d.title });
+  }
+  return out;
+}
+
 export function syncOperation(p: SyncPlan, title = 'Sync shared Code-tab lists'): Operation {
   return {
     kind: 'sync',
@@ -953,7 +982,7 @@ export async function runDoctor(o: {
   else
     out.push(
       sp.copies || sp.deferred.length || sp.skippedLinks.length
-        ? { id: 'sync', level: sp.skippedLinks.length ? 'warn' : 'info', title: `${sp.copies + sp.deferred.length} index file(s) not yet synced`, detail: [sp.copies ? `${sp.copies} ready` : '', sp.deferred.length ? `${sp.deferred.length} waiting for a running profile to quit` : '', sp.skippedLinks.length ? `${sp.skippedLinks.length} list folder(s) are still old links (migration fixes this)` : ''].filter(Boolean).join(' · '), fix: sp.copies ? { kind: 'sync-now', label: 'Sync now' } : undefined }
+        ? { id: 'sync', level: sp.skippedLinks.length ? 'warn' : 'info', title: `${sp.copies + sp.deferred.length} index file(s) not yet synced`, detail: [sp.copies ? `${sp.copies} ready` : '', waitingDetail(waitingChats(sp)), sp.skippedLinks.length ? `${sp.skippedLinks.length} list folder(s) are still old links (migration fixes this)` : ''].filter(Boolean).join(' · '), fix: sp.deferred.length ? { kind: 'sync-waiting', label: 'Quit and sync' } : sp.copies ? { kind: 'sync-now', label: 'Sync now' } : undefined }
         : { id: 'sync', level: 'ok', title: 'Desktop chat lists are in sync', detail: `${groups.filter((g) => !g.key.startsWith('account:')).length} shared project(s)${groups.some((g) => g.key.startsWith('account:')) ? ' · same-account apps' : ''}` },
     );
   // disk space

@@ -114,6 +114,12 @@ export function registerOps(ctx: OpsContext) {
         const r = sharing.planMigration(accounts(), a?.projects ?? defaultShareProjects(), await runningProfiles(), (await model()).sync);
         return { op: r.op, created: Date.now(), summary: r.summary, cleanup: () => sharing.cleanupStaging(r.staging) };
       }
+      case 'sync-waiting': {
+        // the copies an open desktop app is waiting for: planned as if no app were running, so the preview names the
+        // apps to quit and offers "Quit … and continue" (quit like ⌘Q, apply, reopen)
+        const p = sharing.planSync(sharing.readSharing(), sharing.readSyncState(), new Set(), undefined, (await model()).sync);
+        return { op: sharing.syncOperation(p, 'Sync chats waiting for an open app'), created: Date.now(), cleanup: () => sharing.cleanupStaging(p.staging) };
+      }
       case 'sync-now': {
         const p = sharing.planSync(sharing.readSharing(), sharing.readSyncState(), await runningProfiles(), undefined, (await model()).sync);
         return { op: sharing.syncOperation(p, 'Sync now'), created: Date.now(), cleanup: () => sharing.cleanupStaging(p.staging) };
@@ -391,6 +397,9 @@ export function registerOps(ctx: OpsContext) {
         if (files.length) hiddenNow[p][a.id] = { count: new Set(files.map((f) => path.basename(f.source))).size, apps: [...new Set(files.map((f) => appName(f.profile)))] };
       }
     }
+    const sp = sharing.planSync(cfg, sharing.readSyncState(), await runningProfiles(), undefined, m.sync);
+    sharing.cleanupStaging(sp.staging);
+    const waiting = sharing.waitingChats(sp);
     return {
       config: cfg,
       candidates,
@@ -406,6 +415,9 @@ export function registerOps(ctx: OpsContext) {
       since,
       hideImpact,
       hiddenNow,
+      // whose desktop apps list each project's chats (a project can be another account's even though account 1 holds the transcripts)
+      attribution: Object.fromEntries(candidates.map((p) => [p, Object.fromEntries(Object.entries(sharing.desktopAttribution(p, m.sync).byAccount).map(([id, v]) => [id, v.chats]))])),
+      waiting,
     };
   });
   ipcMain.handle('accountsOverview', async () => {

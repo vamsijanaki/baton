@@ -464,6 +464,34 @@ test('desktop sync: an older copy in a running app is not a change (no ping-pong
   ok(p.copies === 1 && JSON.parse(fs.readFileSync(path.join(A, 'local_x.json'), 'utf8')).title === 'v3', 'a later edit in the running app still syncs');
 });
 
+test('waiting chats: named per open app (once per app), Doctor offers Quit and sync, which writes them through the engine', async (s) => {
+  const A = s.folder('Claude');
+  const B1 = s.folder('Claude-Side', 'acct-1', 'org-1');
+  const B2 = s.folder('Claude-Side', 'acct-1', 'org-2');
+  for (const d of [B1, B2]) fs.mkdirSync(d, { recursive: true });
+  safety.writeJsonAtomic(roots.sharingFile(), { version: 1, projects: [{ path: P, accounts: [], desktop: ['Claude/acct-1/org-1', 'Claude-Side/acct-1/org-1', 'Claude-Side/acct-1/org-2'] }] });
+  writeIndex(A, 'x', P, { title: 'Live Activities' });
+  const running = new Set(['Claude-Side']);
+  const p = await syncOnce(running);
+  const w = sharing.waitingChats(p);
+  ok(p.deferred.length === 2 && w.length === 1 && w[0].title === 'Live Activities' && w[0].app === 'Side' && w[0].project === P, 'one waiting chat for the open app, with its title and project');
+  ok(/Side gets 1 chat when it quits: Live Activities/.test(sharing.waitingDetail(w)), 'readable detail');
+  const checks = await sharing.runDoctor({ accounts: s.accounts, profiles: [], claudeVersion: '1', runningProfiles: running, freeBytes: 50e9 });
+  const c = checks.find((x) => x.id === 'sync')!;
+  ok(c.fix?.kind === 'sync-waiting' && /Live Activities/.test(c.detail), 'Doctor names the chat and offers Quit and sync');
+  // "Quit and sync" plans as if no app ran: the copies are ordinary engine writes, and the busy check names the app
+  safety.setEngineHooks({ busy: async (touches) => (touches.some((t) => t.startsWith(path.join(s.sup, 'Claude-Side'))) ? ['Side — Claude desktop app (pid 7)'] : []) });
+  const q = sharing.planSync(sharing.readSharing(), sharing.readSyncState(), none);
+  const op = sharing.syncOperation(q, 'Sync chats waiting for an open app');
+  ok(q.copies === 2 && (await safety.previewOperation(op)).busy.length === 1, 'preview names the open app to quit');
+  await throws(() => apply(op), /Quit these first/, 'refused while it runs: nothing written');
+  ok(!fs.existsSync(path.join(B1, 'local_x.json')), 'open app untouched');
+  safety.setEngineHooks({ busy: async () => [] });
+  await apply(op);
+  sharing.cleanupStaging(q.staging);
+  ok(fs.existsSync(path.join(B1, 'local_x.json')) && fs.existsSync(path.join(B2, 'local_x.json')), 'after it quit: both of its lists have the chat');
+});
+
 test('journal: finished sync passes go with their pruned snapshots; other entries stay; start sweep', async (s) => {
   safety.writeSettings({ retention: 5 });
   const { A } = twoFolders(s);
