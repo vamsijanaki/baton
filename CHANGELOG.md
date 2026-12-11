@@ -8,6 +8,8 @@ Every pull request with a user-visible change adds a line under **Unreleased** (
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-11
+
 ### Added
 - Shared projects lists the chats waiting for an open desktop app to quit, by name, with **Quit and sync**: it quits that app (like ⌘Q), copies the chats in and reopens it. Doctor offers the same.
 
@@ -120,7 +122,8 @@ First public release. A Mac app (Apple silicon) for one person using more than o
 - Never reads tokens or the Keychain, never modifies Claude Code or Claude.app, no servers, no telemetry. Inherited
   `CLAUDE_*` / `ANTHROPIC_*` variables are cleared at start-up so each `claude` runs as exactly the chosen account.
 
-[Unreleased]: https://github.com/vamsijanaki/baton/compare/v1.1.2...HEAD
+[Unreleased]: https://github.com/vamsijanaki/baton/compare/v1.1.3...HEAD
+[1.1.3]: https://github.com/vamsijanaki/baton/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/vamsijanaki/baton/compare/v1.1.1...v1.1.2
 [1.1.1]: https://github.com/vamsijanaki/baton/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/vamsijanaki/baton/compare/v1.0.2...v1.1.0
